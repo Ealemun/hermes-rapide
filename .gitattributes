@@ -1,0 +1,10 @@
+# Fins de ligne normalisées : les scripts shell et les unités systemd DOIVENT rester en LF
+# (un script bash avec des fins de ligne Windows ne démarre pas sur macOS ou Linux).
+* text=auto eol=lf
+*.sh text eol=lf
+*.plist text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.ps1 text eol=crlf

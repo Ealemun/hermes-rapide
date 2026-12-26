@@ -77,12 +77,15 @@ privé : voir `installation/README.md` du kit.
 | `hermes-rapide-win-x64.tar.gz.001` | l'appli Windows empaquetée (1,6 Go) |
 | `hermes-rapide-mac-arm64.zip` | l'appli macOS empaquetée (903 Mo) |
 | `hermes-rapide-linux-x64.AppImage` | l'appli Linux empaquetée (1 Go) |
-| `hermes-rapide-kit.tar.gz` | les réglages et skills par défaut (facultatif) |
+| `hermes-rapide-kit.tar.gz` | les réglages et skills par défaut pour macOS et Linux (Windows les a déjà dans son paquet) |
 | `hermes-rapide-*.json` | fiches de contrôle : version, taille, empreinte SHA-256 |
-| `veilleur/veilleur_hermes.sh`, `veilleur/veilleur_mac.sh` | veilleur de mises à jour (Linux, macOS) |
-| `veilleur/veilleur_hermes_windows.ps1` | veilleur de mises à jour (Windows) |
-| `veilleur/hermes-veilleur.service`, `.timer` | déclencheur systemd (Linux) |
-| `veilleur/fr.ealemun.hermes-rapide.veilleur.plist`, `veilleur/activer_veilleur_mac.sh` | déclencheur launchd (macOS) |
+| `veilleur_hermes.sh`, `veilleur_mac.sh` | veilleur de mises à jour (Linux, macOS) |
+| `veilleur_hermes_windows.ps1` | veilleur de mises à jour (Windows) |
+| `hermes-veilleur.service`, `hermes-veilleur.timer` | déclencheur systemd (Linux) |
+| `fr.ealemun.hermes-rapide.veilleur.plist`, `activer_veilleur_mac.sh` | déclencheur launchd (macOS) |
+
+Tous ces fichiers sont à plat dans la release (c'est ce que téléchargent les
+commandes ci-dessus) et rangés dans `veilleur/` dans le dépôt.
 
 Le dossier `veilleur/` du dépôt donne les instructions d'activation
 système par système.

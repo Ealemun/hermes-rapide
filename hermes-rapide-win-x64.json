@@ -1,0 +1,14 @@
+{
+    "nom":  "hermes-rapide-win-x64",
+    "commit":  "85188d0a730f8ecc5b0a622dbda78baa43a76f87",
+    "date":  "2026-12-24 15:17",
+    "taille_installee":  4501666800,
+    "taille_paquet":  1669120000,
+    "morceaux":  [
+                     {
+                         "nom":  "hermes-rapide-win-x64.tar.gz.001",
+                         "taille":  1669120000,
+                         "sha256":  "fe13e9246b89d287d54a5d853e58e2f6f9b5e2402158df82489faf4b14d9d383"
+                     }
+                 ]
+}

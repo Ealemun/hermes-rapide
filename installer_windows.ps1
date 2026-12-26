@@ -21,6 +21,7 @@ param(
     [string]$Version = "",      # nom d'une release précise ; vide = la dernière
     [string]$Depot = "Ealemun/hermes-rapide",   # dépôt public qui héberge le paquet
     [switch]$SansCle,           # ne pas demander la clé
+    [switch]$Silencieux,        # mis à jour par le veilleur : aucune question, aucune saisie de clé
     [switch]$Essai              # essai isolé : aucun réglage Windows modifié, raccourci dans -Dossier
 )
 $ErrorActionPreference = "Stop"
@@ -213,7 +214,7 @@ Write-Etape "5/6 clé du modèle"
 $Cle = [Environment]::GetEnvironmentVariable($NomCle, "User")
 if (-not $Cle) { $Cle = [Environment]::GetEnvironmentVariable($NomCle, "Process") }
 $Nouvelle = $false
-if (-not $Cle -and -not $SansCle) {
+if (-not $Cle -and -not $SansCle -and -not $Silencieux) {
     Write-Host "        Colle ta clé SSPCloud LLM (elle ne s'affiche pas), puis Entrée. Entrée seule = plus tard."
     $Saisie = Read-Host "        Clé" -AsSecureString
     $Cle = [Net.NetworkCredential]::new("", $Saisie).Password.Trim()
@@ -266,6 +267,21 @@ if ((Test-Path -LiteralPath $Raccourci) -and $Shell.CreateShortcut($Raccourci).T
 }
 $L = $Shell.CreateShortcut($Raccourci)
 $L.TargetPath = "$Dossier\Hermes Agent.exe"; $L.WorkingDirectory = $Dossier; $L.Save()
+
+# Estampille : le contrat avec le veilleur de mises à jour (« installer_windows.ps1 -Silencieux »
+# le relance quand la fiche publiée annonce un commit différent de celui-ci).
+if (-not $Essai) {
+    $TagJson = if ($Liste.tag) { '"' + $Liste.tag + '"' } else { "null" }
+    $Estampille = Join-Path $Donnees "install-stamp.json"
+    @"
+{
+  "commit": "$($Liste.commit)",
+  "date": "$($Liste.date)",
+  "tag": $TagJson,
+  "maj_le": "$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+}
+"@ | Set-Content -LiteralPath $Estampille -Encoding UTF8
+}
 
 # Ménage : tout a marché, l'ancienne version et le téléchargement ne servent plus.
 Remove-Item -LiteralPath $Neuf -Recurse -Force

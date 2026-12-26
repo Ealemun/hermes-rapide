@@ -1,0 +1,16 @@
+# ~/.config/systemd/user/hermes-veilleur.timer
+[Unit]
+Description=Déclenche le veilleur « Hermes rapide » une fois par jour
+
+[Timer]
+# Tous les jours à 09:15 (heure locale), avec un délai aléatoire jusqu'à
+# 45 min pour ne pas marteler GitHub en même temps que tout le monde.
+OnCalendar=*-*-* 09:15:00
+RandomizedDelaySec=2700
+# Si le PC était éteint à l'heure prévue (ou si la session n'était pas
+# ouverte), le timer rattrape le lancement dès la prochaine occasion.
+Persistent=true
+Unit=hermes-veilleur.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+{
+    "nom":  "hermes-rapide-mac-arm64",
+    "commit":  "a12784b1bf206a42036c43e3fe66a7d1c2a322f9",
+    "date":  "2026-12-26 15:54",
+    "tag":  "v2",
+    "taille_installee":  3800000000,
+    "taille_paquet":  903723110,
+    "morceaux":  [
+                     {
+                         "nom":  "hermes-rapide-mac-arm64.zip",
+                         "taille":  903723110,
+                         "sha256":  "2e4569e794999542f54a72224a03f9fb6fc7e722c8e5c2e9fa75b578482c5454"
+                     }
+                 ]
+}

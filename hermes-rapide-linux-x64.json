@@ -1,0 +1,15 @@
+{
+    "nom":  "hermes-rapide-linux-x64",
+    "commit":  "a12784b1bf206a42036c43e3fe66a7d1c2a322f9",
+    "date":  "2026-12-26 15:54",
+    "tag":  "v2",
+    "taille_installee":  3758096384,
+    "taille_paquet":  1019345361,
+    "morceaux":  [
+                     {
+                         "nom":  "hermes-rapide-linux-x64.AppImage",
+                         "taille":  1019345361,
+                         "sha256":  "41bcd747d96da5b8824f250ac39a530fb2e81d24f4ef3271fdb99f31f9ffc373"
+                     }
+                 ]
+}

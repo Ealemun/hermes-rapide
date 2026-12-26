@@ -22,6 +22,7 @@ param(
     [string]$Depot = "Ealemun/hermes-rapide",   # dépôt public qui héberge le paquet
     [switch]$SansCle,           # ne pas demander la clé
     [switch]$Silencieux,        # mis à jour par le veilleur : aucune question, aucune saisie de clé
+    [switch]$SansVeilleur,      # ne pas activer le veilleur de mises à jour
     [switch]$Essai              # essai isolé : aucun réglage Windows modifié, raccourci dans -Dossier
 )
 $ErrorActionPreference = "Stop"
@@ -288,3 +289,29 @@ Remove-Item -LiteralPath $Neuf -Recurse -Force
 if (Test-Path -LiteralPath $Ancien) { Remove-Item -LiteralPath $Ancien -Recurse -Force }
 if (-not $Source) { Remove-Item -LiteralPath $Cache -Recurse -Force }
 Write-Etape "Hermes est installé. Ouvre-le avec le raccourci : $Raccourci"
+
+# ------------------------------------------------------------------ 7. Veilleur
+# Active les mises à jour automatiques quotidiennes. Ne bloque JAMAIS l'installation :
+# en cas d'échec (politique de sécurité, droits, réseau), simple avertissement et
+# l'installeur reste à code 0. Sauté si : -SansVeilleur (opt-out), -Silencieux (le
+# veilleur tourne déjà, on ne ré-enregistre pas la tâche), -Essai (essai isolé).
+if (-not $SansVeilleur -and -not $Silencieux -and -not $Essai) {
+    try {
+        $DossierVeilleur = Join-Path $env:LOCALAPPDATA "Programs\HermesRapide-veilleur"
+        New-Item -ItemType Directory -Force -Path $DossierVeilleur | Out-Null
+        Write-Host "        Veilleur : activation des mises à jour automatiques…"
+        Get-Fichier "veilleur_hermes_windows.ps1" $DossierVeilleur
+        $ScriptVeilleur = Join-Path $DossierVeilleur "veilleur_hermes_windows.ps1"
+        $Action = New-ScheduledTaskAction -Execute "powershell.exe" `
+            -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ScriptVeilleur`""
+        $Declencheur = New-ScheduledTaskTrigger -Daily -At (Get-Date -Hour 9 -Minute 15 -Second 0)
+        $Reglages = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
+            -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4) `
+            -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName "HermesRapideVeilleur" -Action $Action `
+            -Trigger $Declencheur -Settings $Reglages -Force | Out-Null
+        Write-Host "        [ok] Veilleur : tâche planifiée activée (tous les jours à 09:15)"
+    } catch {
+        Write-Warning "Veilleur non activé (installation poursuivie sans mises à jour auto) : $($_.Exception.Message)"
+    }
+}

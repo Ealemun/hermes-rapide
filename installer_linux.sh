@@ -69,9 +69,13 @@ CACHE="$INSTALL.telechargement"
 # Mode silencieux : --silencieux ou HERMES_MAJ=1 (veilleur de mises à jour).
 SILENCIEUX=0
 [ "${HERMES_MAJ:-0}" = "1" ] && SILENCIEUX=1
+# Opt-out du veilleur : --sans-veilleur ou HERMES_SANS_VEILLEUR=1.
+SANS_VEILLEUR=0
+[ "${HERMES_SANS_VEILLEUR:-0}" = "1" ] && SANS_VEILLEUR=1
 for ARG in "$@"; do
   case "$ARG" in
     --silencieux|--quiet|-q) SILENCIEUX=1 ;;
+    --sans-veilleur) SANS_VEILLEUR=1 ;;
     *) echo "Option inconnue : $ARG" >&2; exit 1 ;;
   esac
 done
@@ -426,4 +430,88 @@ if [ "$SILENCIEUX" = 0 ]; then
   echo "Hermes rapide est installé (release du $DATE_FICHE, commit ${COMMIT:0:7})."
   echo "Tape « hermes-rapide » dans un terminal pour l'ouvrir."
 fi
+# ------------------------------------------------- 7. Veilleur (facultatif)
+# Active les mises à jour automatiques quotidiennes. NE CASSE JAMAIS l'installation :
+# le bloc tourne avec set +e et chaque étape est optionnelle (réseau, systemd,
+# cron peuvent manquer). Opt-out : --sans-veilleur ou HERMES_SANS_VEILLEUR=1.
+# Sauté en mode silencieux (HERMES_MAJ=1) : le veilleur tourne déjà, on ne le
+# ré-enregistre pas.
+if [ "$SANS_VEILLEUR" != 1 ] && [ "$SILENCIEUX" != 1 ]; then
+(
+  set +e
+  set +u
+  trap - ERR 2>/dev/null
+  VEILLEUR_BIN="$BIN_DIR/veilleur_hermes.sh"
+  UNIT_DIR="$HOME/.config/systemd/user"
+  info "Veilleur : activation des mises à jour automatiques…"
+  # Le script veilleur est téléchargé depuis la release ; s'il est introuvable,
+  # on continue sans (l'installation reste un succès).
+  if curl "${CURL_OPT[@]}" -fsSL --retry 2 -o "$VEILLEUR_BIN" "$BASE_URL/veilleur_hermes.sh"; then
+    chmod +x "$VEILLEUR_BIN"
+    # systemd --user si le bus utilisateur répond, sinon repli cron (idempotent).
+    if systemctl --user daemon-reload >/dev/null 2>&1; then
+      mkdir -p "$UNIT_DIR"
+      cat > "$UNIT_DIR/hermes-veilleur.service" <<UNIT_SERVICE
+[Unit]
+Description=Veilleur de mise à jour quotidien de « Hermes rapide »
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$VEILLEUR_BIN
+# Une mise à jour télécharge ~1 Go et décompresse ~3,5 Go : le délai par défaut
+# (90 s) tuerait l'installeur en plein téléchargement.
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target
+UNIT_SERVICE
+      cat > "$UNIT_DIR/hermes-veilleur.timer" <<UNIT_TIMER
+[Unit]
+Description=Déclenche le veilleur « Hermes rapide » une fois par jour
+
+[Timer]
+# Tous les jours à 09:15 (heure locale), avec un délai aléatoire jusqu'à 45 min.
+OnCalendar=*-*-* 09:15:00
+RandomizedDelaySec=2700
+# Si le PC était éteint à l'heure prévue, le timer rattrape le lancement au réveil.
+Persistent=true
+Unit=hermes-veilleur.service
+
+[Install]
+WantedBy=timers.target
+UNIT_TIMER
+      systemctl --user daemon-reload
+      if systemctl --user enable --now hermes-veilleur.timer >/dev/null 2>&1; then
+        info "[ok] Veilleur : timer systemd activé (tous les jours à 09:15)"
+      else
+        info "Veilleur : systemd présent mais timer non activé (systemctl --user status hermes-veilleur.timer)"
+      fi
+    else
+      # Pas de systemd --user (WSL1, conteneur…) : repli cron, sans doublon.
+      CRON_DIR="$HOME/.local/state/hermes-rapide"
+      mkdir -p "$CRON_DIR"
+      CRON_LINE="15 9 * * * $VEILLEUR_BIN >> $CRON_DIR/cron.log 2>&1"
+      if command -v crontab >/dev/null 2>&1; then
+        if crontab -l 2>/dev/null | grep -Fq -- "$VEILLEUR_BIN"; then
+          info "Veilleur : ligne cron déjà présente (rien ajouté)"
+        else
+          { crontab -l 2>/dev/null; echo "$CRON_LINE"; } | crontab - 2>/dev/null \
+            && info "[ok] Veilleur : ligne cron ajoutée (tous les jours à 09:15)" \
+            || info "Veilleur : crontab non écrite (installation poursuivie sans mises à jour auto)"
+        fi
+      else
+        info "Veilleur : ni systemd ni cron disponible (installation poursuivie sans mises à jour auto)"
+      fi
+    fi
+  else
+    info "Veilleur : script non téléchargeable (installation poursuivie sans mises à jour auto)"
+  fi
+  exit 0
+)
+fi
+
 exit 0

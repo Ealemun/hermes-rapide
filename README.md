@@ -41,9 +41,14 @@ SSPCloud LLM (saisie masquée, gardée sur cet appareil uniquement), puis crée 
 
 - **À la main** : relancer la même ligne que pour l'installation. Conversations, réglages et
   skills déjà présents sont gardés.
-- **Automatiquement** : le « veilleur » installé avec le kit compare une fois par jour la
-  version installée à la fiche publiée ici, et relance l'installeur en silence quand une
-  version plus récente existe. Voir `veilleur/README.md`.
+- **Automatiquement (par défaut)** : à la fin de l'installation, un petit programme
+  « veilleur » est posé et déclenché une fois par jour (tâche planifiée Windows, timer
+  systemd ou ligne cron Linux, LaunchAgent launchd macOS). Il compare la version installée
+  à la fiche publiée ici et relance l'installeur en silence quand une version plus récente
+  existe. Tu n'as rien à faire. Détails : `veilleur/README.md`.
+- **Sans les mises à jour automatiques** : `installer_windows.ps1 -SansVeilleur`, ou
+  `curl … installer_mac.sh | bash -s -- --sans-veilleur` (idem `installer_linux.sh`,
+  ou variable `HERMES_SANS_VEILLEUR=1`).
 
 ## Options
 
@@ -56,6 +61,7 @@ Windows (`installer_windows.ps1`) :
 | `-Source E:\paquet` | installer depuis un dossier (clé USB) au lieu de GitHub |
 | `-SansCle` | ne pas demander la clé maintenant |
 | `-Silencieux` | mise à jour par le veilleur : aucune question |
+| `-SansVeilleur` | ne pas activer le veilleur de mises à jour |
 | `-Essai` | essai isolé : ne change aucun réglage de Windows |
 
 macOS et Linux : voir l'aide de chaque script (`--help`) ; les variables `HERMES_DEPOT`,

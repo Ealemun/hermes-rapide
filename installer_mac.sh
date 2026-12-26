@@ -75,6 +75,11 @@ SILENCIEUX=0
 if [ "${HERMES_MAJ:-0}" = "1" ]; then
   SILENCIEUX=1
 fi
+# Opt-out du veilleur : --sans-veilleur ou HERMES_SANS_VEILLEUR=1.
+SANS_VEILLEUR=0
+if [ "${HERMES_SANS_VEILLEUR:-0}" = "1" ]; then
+  SANS_VEILLEUR=1
+fi
 
 # ----------------------------------------------------------------- messages
 DEBUT=$(date +%s)
@@ -152,6 +157,7 @@ if [ "$#" -gt 0 ]; then
   for arg in "$@"; do
     case "$arg" in
       --silencieux|--quiet|-q) SILENCIEUX=1 ;;
+      --sans-veilleur) SANS_VEILLEUR=1 ;;
       --aide|--help|-h) usage; exit 0 ;;
       *)
         printf 'Option inconnue : %s\n\n' "$arg" >&2
@@ -592,4 +598,60 @@ esac
 msg ""
 msg "  Premier lancement : l'application n'est pas signée par Apple. Si macOS la"
 msg "  bloque, clic droit sur « Hermes Rapide » dans le Finder > Ouvrir > Ouvrir."
+# --- 8. Veilleur (facultatif — ne casse jamais l'installation) ----------------
+# Active les mises à jour automatiques quotidiennes via un LaunchAgent launchd.
+# NE CASSE JAMAIS l'installation : le bloc tourne avec set +e et chaque étape est
+# optionnelle. Opt-out : --sans-veilleur ou HERMES_SANS_VEILLEUR=1. (En mode
+# silencieux, le script est déjà sorti plus haut : le veilleur n'est pas re-créé.)
+if [ "$SANS_VEILLEUR" != 1 ]; then
+(
+  set +e
+  set +u
+  trap - ERR 2>/dev/null
+  VEILLEUR_BIN="$HOME/.local/bin/veilleur_mac.sh"
+  PLIST="$HOME/Library/LaunchAgents/fr.ealemun.hermes-rapide.veilleur.plist"
+  LABEL="fr.ealemun.hermes-rapide.veilleur"
+  msg "        Veilleur : activation des mises à jour automatiques…"
+  if curl -fsS --connect-timeout 15 --max-time 120 -o "$VEILLEUR_BIN" "$BASE/veilleur_mac.sh"; then
+    chmod +x "$VEILLEUR_BIN"
+    mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs/hermes-rapide"
+    # LaunchAgent écrit directement avec ton chemin personnel (équivalent à
+    # remplacer « __HOME__ » du modèle) : launchd n'interprète ni ~ ni variables.
+    cat > "$PLIST" <<PLIST_FILE
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$VEILLEUR_BIN</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>9</integer>
+    <key>Minute</key><integer>15</integer>
+  </dict>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/hermes-rapide/launchd.out.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/hermes-rapide/launchd.err.log</string>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>Nice</key><integer>10</integer>
+</dict>
+</plist>
+PLIST_FILE
+    # Chargement idempotent : on décharge si déjà chargé, puis on (ré)active.
+    # Toute erreur est tolérée : l'installation ne doit jamais échouer pour ça.
+    launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 \
+      || launchctl load -w "$PLIST" >/dev/null 2>&1
+    msg "        [ok] Veilleur : LaunchAgent activé (tous les jours à 09:15)"
+  else
+    msg "        Veilleur : script non téléchargeable (installation poursuivie sans mises à jour auto)"
+  fi
+  exit 0
+)
+fi
+
 exit 0

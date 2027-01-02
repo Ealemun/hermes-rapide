@@ -336,40 +336,72 @@ fi
 mkdir -p "$DONNEES/skills" "$DONNEES/regles"
 PREMIERE=non
 [ ! -f "$DONNEES/config.yaml" ] && PREMIERE=oui
-if [ "$PREMIERE" = oui ] && [ -n "$KIT" ] && [ -f "$KIT/config.yaml" ]; then
-  cp "$KIT/config.yaml" "$DONNEES/config.yaml"
-  info "[ok] réglages posés"
-elif [ "$PREMIERE" = non ]; then
-  info "réglages existants gardés tels quels"
+
+# --- Mise à jour du kit (réglages, skills, règles) ---------------------------
+# Le kit livré dans le paquet est confronté au fichier déjà installé :
+#  - absent                      -> posé
+#  - identique au paquet         -> rien à faire
+#  - non modifié par toi depuis  -> remplacé par la nouvelle version
+#    la pose précédente (même empreinte que celle notée au manifeste)
+#  - modifié par toi             -> GARDÉ, la nouvelle version est déposée
+#    dans « mises_a_jour/ » pour que tu compares quand tu veux.
+# Le manifeste est une liste « empreinte<TAB>chemin relatif » écrite après la pose.
+MANIFESTE="$DONNEES/.kit-manifeste.txt"
+MANIFESTE_TMP="$MANIFESTE.tmp"
+: > "$MANIFESTE_TMP"
+empreinte_sha() {   # empreinte SHA-256 d'un fichier (sha256sum sur Linux, shasum sur macOS)
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+ancienne_empreinte() {   # ce que nous avions posé la dernière fois pour ce chemin (vide si inconnu)
+  [ -f "$MANIFESTE" ] && awk -F'\t' -v c="$1" '$2==c {print $1; exit}' "$MANIFESTE"
+}
+poser_kit() {   # $1 = fichier source, $2 = chemin relatif dans les données (barres obliques)
+  local SRC="$1" REL="$2" CIBLE="$DONNEES/$2" NEUF ACT ANCIENNE FUSION
+  NEUF=$(empreinte_sha "$SRC")
+  if [ -e "$CIBLE" ]; then
+    ACT=$(empreinte_sha "$CIBLE")
+    if [ "$ACT" = "$NEUF" ]; then   # déjà à jour
+      printf '%s\t%s\n' "$NEUF" "$REL" >> "$MANIFESTE_TMP"; return 0
+    fi
+    ANCIENNE=$(ancienne_empreinte "$REL")
+    if [ -n "$ANCIENNE" ] && [ "$ACT" = "$ANCIENNE" ]; then   # intact depuis la pose précédente
+      cp "$SRC" "$CIBLE"
+      printf '%s\t%s\n' "$NEUF" "$REL" >> "$MANIFESTE_TMP"
+      info "[maj] $REL"
+    else   # l'utilisateur y a touché : on n'écrase pas, on dépose la nouvelle version à côté
+      FUSION="$DONNEES/mises_a_jour/$REL"
+      mkdir -p "$(dirname "$FUSION")"
+      cp "$SRC" "$FUSION"
+      info "[gardé] $REL (modifié par toi) — nouvelle version dans mises_a_jour/$REL"
+    fi
+  else   # pas encore là
+    mkdir -p "$(dirname "$CIBLE")"
+    cp "$SRC" "$CIBLE"
+    printf '%s\t%s\n' "$NEUF" "$REL" >> "$MANIFESTE_TMP"
+    info "[ok] $REL"
+  fi
+}
+if [ -n "$KIT" ] && [ -f "$KIT/config.yaml" ]; then
+  poser_kit "$KIT/config.yaml" "config.yaml"
 fi
-# Skills : ajoutés seulement s'ils n'existent pas déjà (y compris aux relances).
 if [ -n "$KIT" ] && [ -d "$KIT/skills" ]; then
-  for CHEMIN_SKILL in "$KIT"/skills/*/; do
-    [ -d "$CHEMIN_SKILL" ] || continue
-    NOM_SKILL=$(basename "$CHEMIN_SKILL")
-    if [ -e "$DONNEES/skills/$NOM_SKILL" ]; then
-      info "skill déjà là : $NOM_SKILL"
-    else
-      cp -r "$CHEMIN_SKILL" "$DONNEES/skills/"
-      info "[ok] skill $NOM_SKILL"
-    fi
-  done
+  while IFS= read -r FICHIER_KIT; do
+    [ -n "$FICHIER_KIT" ] || continue
+    poser_kit "$FICHIER_KIT" "${FICHIER_KIT#$KIT/}"   # ex. skills/x/SKILL.md
+  done < <(find "$KIT/skills" -type f | sort)
 fi
-# Règles de travail : première installation seulement, fichier par fichier,
-# seulement si absents — jamais écrasées. Aux relances, seuls les skills
-# nouveaux sont ajoutés ; tout le reste est gardé tel quel.
-if [ "$PREMIERE" = oui ] && [ -n "$KIT" ] && [ -d "$KIT/regles" ]; then
-  for FICHIER_REGLE in "$KIT"/regles/*; do
-    [ -f "$FICHIER_REGLE" ] || continue
-    FICHIER_REGLE_NOM=$(basename "$FICHIER_REGLE")
-    if [ -e "$DONNEES/regles/$FICHIER_REGLE_NOM" ]; then
-      info "règle déjà là : $FICHIER_REGLE_NOM"
-    else
-      cp "$FICHIER_REGLE" "$DONNEES/regles/$FICHIER_REGLE_NOM"
-      info "[ok] règle $FICHIER_REGLE_NOM"
-    fi
-  done
+if [ -n "$KIT" ] && [ -d "$KIT/regles" ]; then
+  while IFS= read -r FICHIER_KIT; do
+    [ -n "$FICHIER_KIT" ] || continue
+    poser_kit "$FICHIER_KIT" "regles/${FICHIER_KIT##*/}"
+  done < <(find "$KIT/regles" -type f | sort)
 fi
+# Écrire le manifeste : une ligne par fichier dont le contenu posé est bien celui livré.
+if [ -n "$KIT" ]; then
+  sort -t "$(printf '\t')" -k2 "$MANIFESTE_TMP" > "$MANIFESTE"
+fi
+rm -f "$MANIFESTE_TMP"
 
 # ------------------------------------------------------------- 5. lanceur
 elle "5/6 lanceur"

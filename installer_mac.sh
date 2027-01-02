@@ -510,41 +510,69 @@ PREMIERE_INSTALLATION=0
 if [ ! -f "$DONNEES/config.yaml" ]; then
   PREMIERE_INSTALLATION=1
 fi
-if [ "$PREMIERE_INSTALLATION" = "1" ] && [ -n "$KIT" ] && [ -f "$KIT/config.yaml" ]; then
-  cp "$KIT/config.yaml" "$DONNEES/config.yaml"
-  msg "        [ok] réglages posés"
-else
-  msg "        réglages existants gardés tels quels"
-fi
 
-# Skills : on ajoute seulement ceux qui ne sont pas déjà là.
-NOMBRE_SKILLS=0
+# --- Mise à jour du kit (réglages, skills, règles) ---------------------------
+# Le kit livré dans le paquet est confronté au fichier déjà installé :
+#  - absent                      -> posé
+#  - identique au paquet         -> rien à faire
+#  - non modifié par toi depuis  -> remplacé par la nouvelle version
+#    la pose précédente (même empreinte que celle notée au manifeste)
+#  - modifié par toi             -> GARDÉ, la nouvelle version est déposée
+#    dans « mises_a_jour/ » pour que tu compares quand tu veux.
+# Le manifeste est une liste « empreinte<TAB>chemin relatif » écrite après la pose.
+MANIFESTE="$DONNEES/.kit-manifeste.txt"
+MANIFESTE_TMP="$MANIFESTE.tmp"
+: > "$MANIFESTE_TMP"
+empreinte_sha() {   # empreinte SHA-256 d'un fichier (shasum sur macOS, sha256sum sur Linux)
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+ancienne_empreinte() {   # ce que nous avions posé la dernière fois pour ce chemin (vide si inconnu)
+  [ -f "$MANIFESTE" ] && awk -F'\t' -v c="$1" '$2==c {print $1; exit}' "$MANIFESTE"
+}
+poser_kit() {   # $1 = fichier source, $2 = chemin relatif dans les données (barres obliques)
+  local SRC="$1" REL="$2" CIBLE="$DONNEES/$2" NEUF ACT ANCIENNE FUSION
+  NEUF=$(empreinte_sha "$SRC")
+  if [ -e "$CIBLE" ]; then
+    ACT=$(empreinte_sha "$CIBLE")
+    if [ "$ACT" = "$NEUF" ]; then   # déjà à jour
+      printf '%s\t%s\n' "$NEUF" "$REL" >> "$MANIFESTE_TMP"; return 0
+    fi
+    ANCIENNE=$(ancienne_empreinte "$REL")
+    if [ -n "$ANCIENNE" ] && [ "$ACT" = "$ANCIENNE" ]; then   # intact depuis la pose précédente
+      cp "$SRC" "$CIBLE"
+      printf '%s\t%s\n' "$NEUF" "$REL" >> "$MANIFESTE_TMP"
+      msg "        [maj] $REL"
+    else   # l'utilisateur y a touché : on n'écrase pas, on dépose la nouvelle version à côté
+      FUSION="$DONNEES/mises_a_jour/$REL"
+      mkdir -p "$(dirname "$FUSION")"
+      cp "$SRC" "$FUSION"
+      msg "        [gardé] $REL (modifié par toi) — nouvelle version dans mises_a_jour/$REL"
+    fi
+  else   # pas encore là
+    mkdir -p "$(dirname "$CIBLE")"
+    cp "$SRC" "$CIBLE"
+    printf '%s\t%s\n' "$NEUF" "$REL" >> "$MANIFESTE_TMP"
+    msg "        [ok] $REL"
+  fi
+}
+if [ -n "$KIT" ] && [ -f "$KIT/config.yaml" ]; then
+  poser_kit "$KIT/config.yaml" "config.yaml"
+fi
 if [ -n "$KIT" ] && [ -d "$KIT/skills" ]; then
-  for chemin_skill in "$KIT"/skills/*; do
-    [ -d "$chemin_skill" ] || continue
-    nom_skill=${chemin_skill##*/}
-    if [ -e "$DONNEES/skills/$nom_skill" ]; then
-      msg "        skill déjà là : $nom_skill"
-      continue
-    fi
-    cp -R "$chemin_skill" "$DONNEES/skills/$nom_skill"
-    NOMBRE_SKILLS=$(( NOMBRE_SKILLS + 1 ))
-    msg "        [ok] skill $nom_skill"
-  done
+  while IFS= read -r FICHIER_KIT; do
+    [ -n "$FICHIER_KIT" ] || continue
+    poser_kit "$FICHIER_KIT" "${FICHIER_KIT#$KIT/}"   # ex. skills/x/SKILL.md
+  done < <(find "$KIT/skills" -type f | sort)
 fi
-if [ "$NOMBRE_SKILLS" -gt 0 ]; then
-  msg "        $NOMBRE_SKILLS skill(s) nouveau(x) ajouté(s)"
-fi
-
-# Règles : seulement à la première installation (comme l'installeur Windows).
-if [ "$PREMIERE_INSTALLATION" = "1" ] && [ -n "$KIT" ]; then
+if [ -n "$KIT" ] && [ -d "$KIT/regles" ]; then
   for fichier_regles in USER.md MEMORY.md; do
-    if [ -f "$KIT/regles/$fichier_regles" ] && [ ! -f "$DONNEES/memories/$fichier_regles" ]; then
-      cp "$KIT/regles/$fichier_regles" "$DONNEES/memories/$fichier_regles"
-      msg "        [ok] règle $fichier_regles"
+    if [ -f "$KIT/regles/$fichier_regles" ]; then
+      poser_kit "$KIT/regles/$fichier_regles" "memories/$fichier_regles"
     fi
   done
-  if [ -f "$KIT/regles/SOUL-regles.md" ] && [ -f "$DONNEES/SOUL.md" ]; then
+  # Règles de travail ajoutées à SOUL.md : première installation seulement.
+  if [ "$PREMIERE_INSTALLATION" = "1" ] && [ -f "$KIT/regles/SOUL-regles.md" ] && [ -f "$DONNEES/SOUL.md" ]; then
     if ! grep -q "Règles de travail de l'utilisateur" "$DONNEES/SOUL.md" 2>/dev/null; then
       printf '\n' >> "$DONNEES/SOUL.md"
       cat "$KIT/regles/SOUL-regles.md" >> "$DONNEES/SOUL.md"
@@ -552,6 +580,11 @@ if [ "$PREMIERE_INSTALLATION" = "1" ] && [ -n "$KIT" ]; then
     fi
   fi
 fi
+# Écrire le manifeste : une ligne par fichier dont le contenu posé est bien celui livré.
+if [ -n "$KIT" ]; then
+  sort -t "$(printf '\t')" -k2 "$MANIFESTE_TMP" > "$MANIFESTE"
+fi
+rm -f "$MANIFESTE_TMP"
 
 # ================================================== 7. tampon et résumé
 etape "7/7 tampon et résumé"

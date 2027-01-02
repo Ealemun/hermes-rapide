@@ -73,6 +73,27 @@ Tes conversations, ta mémoire, tes profils, tes clés : ils restent sur chaque 
 Le kit SSPCloud (guichet, pod A avec le modèle, sauvegarde S3) est un dépôt séparé,
 privé : voir `installation/README.md` du kit.
 
+## Ce qu'une mise à jour change
+
+Le veilleur relance l'installeur en silence quand une nouvelle version sort.
+À cette occasion, l'installeur ne remplace pas seulement l'application : il
+**met aussi à jour le kit** (réglages `config.yaml`, skills livrés, règles).
+
+Pour chaque fichier du kit, comparé à ce qui est déjà dans ton dossier de
+données :
+
+| Situation du fichier | Ce que fait la mise à jour |
+|---|---|
+| absent | posé |
+| identique au paquet livré | rien |
+| non modifié par toi depuis la pose précédente | remplacé par la nouvelle version |
+| modifié par toi | **gardé tel quel** ; la nouvelle version est déposée dans `mises_a_jour/` à côté (même chemin relatif), à comparer quand tu veux |
+
+Pour le savoir, l'installeur tient une liste d'empreintes SHA-256 des fichiers
+qu'il a posés : `.kit-manifeste.txt` dans le dossier de données. Une
+installation antérieure à cette liste (sans manifeste) n'est jamais écrasée :
+ses fichiers sont tous considérés comme « modifiés par toi ».
+
 ## Contenu de la release
 
 | Fichier | Rôle |

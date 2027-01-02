@@ -190,20 +190,64 @@ Move-Item -LiteralPath $NouvelleAppli -Destination $Dossier
 Write-Etape "4/6 réglages et skills"
 $PremiereFois = -not (Test-Path -LiteralPath "$Donnees\config.yaml")
 New-Item -ItemType Directory -Force -Path "$Donnees\skills", "$Donnees\memories" | Out-Null
-if ($PremiereFois) {
-    Copy-Item -LiteralPath "$Neuf\kit\config.yaml" -Destination "$Donnees\config.yaml"
-    Write-Host "        [ok] réglages posés"
-} else { Write-Host "        réglages existants gardés tels quels" }
-foreach ($S in Get-ChildItem -LiteralPath "$Neuf\kit\skills" -Directory) {
-    if (Test-Path -LiteralPath "$Donnees\skills\$($S.Name)") { Write-Host "        skill déjà là : $($S.Name)"; continue }
-    Copy-Item -LiteralPath $S.FullName -Destination "$Donnees\skills\$($S.Name)" -Recurse
-    Write-Host "        [ok] skill $($S.Name)"
-}
-foreach ($F in "USER.md", "MEMORY.md") {
-    if ($PremiereFois -and -not (Test-Path -LiteralPath "$Donnees\memories\$F")) {
-        Copy-Item -LiteralPath "$Neuf\kit\regles\$F" -Destination "$Donnees\memories\$F"
+
+# --- Mise à jour du kit (réglages, skills, règles) ---------------------------
+# Le kit livré dans le paquet est confronté au fichier déjà installé :
+#  - absent                      -> posé
+#  - identique au paquet         -> rien à faire
+#  - non modifié par toi depuis  -> remplacé par la nouvelle version
+#    la pose précédente (même empreinte que celle notée au manifeste)
+#  - modifié par toi             -> GARDÉ, la nouvelle version est déposée
+#    dans « mises_a_jour\ » pour que tu compares quand tu veux.
+# Le manifeste est une liste « empreinte<TAB>chemin relatif » écrite après la pose.
+$Manifeste = Join-Path $Donnees ".kit-manifeste.txt"
+$Ancien = @{}; $Nouveau = @{}
+if (Test-Path -LiteralPath $Manifeste) {
+    foreach ($Ligne in Get-Content -LiteralPath $Manifeste -Encoding UTF8) {
+        $Morceaux = $Ligne -split "`t", 2
+        if ($Morceaux.Count -eq 2 -and $Morceaux[0] -match '^[0-9a-f]{64}$') { $Ancien[$Morceaux[1]] = $Morceaux[0] }
     }
 }
+function Poser-Kit([string]$Source, [string]$Relatif) {
+    # $Relatif : chemin dans le dossier de données, en barres obliques (« skills\x\SKILL.md » -> « skills/x/SKILL.md »)
+    $Cible = Join-Path $Donnees ($Relatif -replace '/', '\')
+    $EmpreinteNouvelle = (Get-FileHash -Algorithm SHA256 -LiteralPath $Source).Hash.ToLower()
+    if (Test-Path -LiteralPath $Cible) {
+        $EmpreinteActuelle = (Get-FileHash -Algorithm SHA256 -LiteralPath $Cible).Hash.ToLower()
+        if ($EmpreinteActuelle -eq $EmpreinteNouvelle) {   # déjà à jour
+            $Nouveau[$Relatif] = $EmpreinteNouvelle; return
+        }
+        if ($Ancien[$Relatif] -and $EmpreinteActuelle -eq $Ancien[$Relatif]) {   # intact depuis la pose précédente
+            Copy-Item -LiteralPath $Source -Destination $Cible -Force
+            $Nouveau[$Relatif] = $EmpreinteNouvelle
+            Write-Host "        [maj] $Relatif"
+        } else {   # l'utilisateur y a touché : on n'écrase pas, on dépose la nouvelle version à côté
+            $ALaFusion = Join-Path $Donnees ("mises_a_jour\" + ($Relatif -replace '/', '\'))
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ALaFusion) | Out-Null
+            Copy-Item -LiteralPath $Source -Destination $ALaFusion -Force
+            Write-Host "        [gardé] $Relatif (modifié par toi) — nouvelle version dans mises_a_jour\$Relatif"
+        }
+    } else {   # pas encore là
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Cible) | Out-Null
+        Copy-Item -LiteralPath $Source -Destination $Cible -Force
+        $Nouveau[$Relatif] = $EmpreinteNouvelle
+        Write-Host "        [ok] $Relatif"
+    }
+}
+Poser-Kit "$Neuf\kit\config.yaml" "config.yaml"
+foreach ($S in Get-ChildItem -LiteralPath "$Neuf\kit\skills" -Directory) {
+    foreach ($F in Get-ChildItem -LiteralPath $S.FullName -Recurse -File) {
+        $R = ($F.FullName.Substring($Neuf.Length + 1)) -replace '\\', '/'   # ex. kit/skills/x/SKILL.md
+        Poser-Kit $F.FullName ($R -replace '^kit/', '')                    # ex. skills/x/SKILL.md
+    }
+}
+foreach ($F in "USER.md", "MEMORY.md") {
+    $Src = Join-Path "$Neuf/kit/regles" $F
+    if (Test-Path -LiteralPath $Src) { Poser-Kit $Src ("memories/$F") }
+}
+# Écrire le manifeste : une ligne par fichier dont le contenu posé est bien celui livré.
+$Lignes = foreach ($Cle in ($Nouveau.Keys | Sort-Object)) { "$($Nouveau[$Cle])`t$Cle" }
+if (Test-Path -LiteralPath "$Neuf/kit") { Set-Content -LiteralPath $Manifeste -Value $Lignes -Encoding UTF8 }
 # Dire à Windows où sont les données, seulement si ce n'est pas l'endroit habituel.
 if (-not $Essai -and $Donnees -ne $DonneesHabituel -and
     [Environment]::GetEnvironmentVariable("HERMES_HOME", "User") -ne $Donnees) {
